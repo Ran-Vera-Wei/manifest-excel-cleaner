@@ -16,8 +16,13 @@ from openpyxl.worksheet.properties import PageSetupProperties
 from openpyxl.utils import column_index_from_string, get_column_letter, range_boundaries
 
 
-DESTINATION_CODES = ("EZE", "GUA", "SAL", "LIM", "SJO", "VCP", "SCL", "POS", "SAP", "UIO", "KIN", "SDQ")
+BASE_DESTINATION_CODES = ("EZE", "GUA", "SAL", "LIM", "SJO", "VCP", "SCL", "POS", "SAP", "UIO", "KIN")
 CLIENTS = ("TEMU", "JTExpress", "BDT")
+CLIENT_DESTINATION_CODES = {
+    "TEMU": frozenset((*BASE_DESTINATION_CODES, "SDQ")),
+    "JTExpress": frozenset(BASE_DESTINATION_CODES),
+    "BDT": frozenset(BASE_DESTINATION_CODES),
+}
 OLE_SIGNATURE = bytes.fromhex("D0CF11E0A1B11AE1")
 SENSITIVE_TERMS = (
     "ALCOHOL",
@@ -58,6 +63,7 @@ def password_mapping() -> dict[str, str]:
 def decrypt_if_needed(
     file_bytes: bytes,
     file_suffix: str,
+    client: str,
     destination_code: str,
     passwords: dict[str, str],
 ) -> bytes:
@@ -75,8 +81,10 @@ def decrypt_if_needed(
                 return file_bytes
             raise ProcessingError("This file is not a supported encrypted Excel workbook.")
 
-        if destination_code not in DESTINATION_CODES:
-            raise ProcessingError("This file requires an opening password. Enter the matching three-character destination code, such as SAL.")
+        if destination_code == "SDQ" and client != "TEMU":
+            raise ProcessingError("SDQ is configured for TEMU only. Select TEMU or enter a destination code supported by this client.")
+        if destination_code not in CLIENT_DESTINATION_CODES.get(client, frozenset()):
+            raise ProcessingError(f"This file requires an opening password. Enter a three-character destination code supported by {client}, such as SAL.")
         password = passwords.get(destination_code)
         if not password:
             raise ProcessingError(
@@ -534,7 +542,7 @@ def process_workbook(
     if client not in CLIENTS:
         raise ProcessingError(f"Unsupported client: {client}")
 
-    workbook_bytes = decrypt_if_needed(file_bytes, suffix, destination_code, passwords)
+    workbook_bytes = decrypt_if_needed(file_bytes, suffix, client, destination_code, passwords)
     if suffix == ".xls":
         workbook = load_legacy_xls(workbook_bytes)
     else:
